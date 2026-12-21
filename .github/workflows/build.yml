@@ -1,0 +1,200 @@
+name: Build
+
+# Generate, assemble and test the mcpp source package of an upstream OpenSSL
+# release on Linux, macOS and Windows. Nothing is published from here: the
+# release steps (branch, tag, archive) are in mcpp/README.md.
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: Upstream versions, space separated
+        default: "3.5.10 4.1.1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MCPP_VERSION: "2026.12.13.2"
+  DEFAULT_VERSIONS: "3.5.10 4.1.1"
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      versions: ${{ steps.v.outputs.versions }}
+    steps:
+      - id: v
+        run: |
+          v="${{ github.event.inputs.versions }}"
+          [ -n "$v" ] || v="$DEFAULT_VERSIONS"
+          json=$(printf '%s\n' $v | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().split()))')
+          echo "versions=$json" >> "$GITHUB_OUTPUT"
+
+  generate:
+    name: generate ${{ matrix.version }} (${{ matrix.platform }})
+    needs: plan
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(needs.plan.outputs.versions) }}
+        platform: [unix, darwin, windows]
+        include:
+          - { platform: unix,    os: ubuntu-24.04 }
+          - { platform: darwin,  os: ubuntu-24.04 }
+          - { platform: windows, os: windows-2025 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Visual Studio environment (nmake, cl)
+        if: matrix.platform == 'windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Strawberry Perl (the perl that writes Windows paths)
+        if: matrix.platform == 'windows'
+        run: |
+          if [ ! -x /c/Strawberry/perl/bin/perl.exe ]; then choco install strawberryperl -y --no-progress; fi
+          /c/Strawberry/perl/bin/perl.exe -v | head -2
+      - name: Fetch and verify the upstream release
+        run: python -I mcpp/tools/mcppossl.py fetch "${{ matrix.version }}" "$RUNNER_TEMP/dl"
+      - name: Configure and generate (${{ matrix.platform }})
+        run: |
+          if [ "${{ matrix.platform }}" = windows ]; then
+            perl='C:/Strawberry/perl/bin/perl.exe'; make=nmake
+          else
+            perl=perl; make=make
+          fi
+          python -I mcpp/tools/mcppossl.py configure \
+            --pristine "$RUNNER_TEMP/dl/openssl-${{ matrix.version }}" \
+            --platform "${{ matrix.platform }}" \
+            --work "$RUNNER_TEMP/work" --out "$RUNNER_TEMP/out" \
+            --perl "$perl" --make "$make"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: variant-${{ matrix.version }}-${{ matrix.platform }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+
+  assemble:
+    name: assemble ${{ matrix.version }}
+    needs: [plan, generate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(needs.plan.outputs.versions) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: variant-${{ matrix.version }}-*
+          path: ${{ runner.temp }}/var
+      - name: Lay the variants out
+        run: |
+          cd "$RUNNER_TEMP/var"
+          for p in unix darwin windows; do mv "variant-${{ matrix.version }}-$p" "$p"; done
+          ls
+      - name: Fetch the upstream release
+        run: python -I mcpp/tools/mcppossl.py fetch "${{ matrix.version }}" "$RUNNER_TEMP/dl"
+      - name: Assemble, overlay, check, pack
+        run: |
+          T=mcpp/tools/mcppossl.py
+          V="${{ matrix.version }}"
+          P="$RUNNER_TEMP/dl/openssl-$V"
+          python -I $T assemble --pristine "$P" --variants "$RUNNER_TEMP/var" --out "$RUNNER_TEMP/overlay" --version "$V"
+          cp -r "$P" "$RUNNER_TEMP/tree"
+          python -I $T overlay --overlay "$RUNNER_TEMP/overlay" --tree "$RUNNER_TEMP/tree"
+          python -I $T check --tree "$RUNNER_TEMP/tree" --pristine "$P" --overlay "$RUNNER_TEMP/overlay"
+          mkdir -p "$RUNNER_TEMP/out"
+          python -I $T pack --tree "$RUNNER_TEMP/tree" --out "$RUNNER_TEMP/out/openssl-$V-mcpp.tar.gz"
+          cp "$RUNNER_TEMP/out/openssl-$V-mcpp.tar.gz.tar.sha256" "$RUNNER_TEMP/out/tar.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: asset-${{ matrix.version }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: overlay-${{ matrix.version }}
+          path: ${{ runner.temp }}/overlay
+          if-no-files-found: error
+
+  test:
+    name: test ${{ matrix.version }} (${{ matrix.config.name }})
+    needs: [plan, assemble]
+    runs-on: ${{ matrix.config.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(needs.plan.outputs.versions) }}
+        config:
+          - { name: linux gcc,            os: ubuntu-24.04, toolchain: "gcc@16.1.0",   install: "gcc 16.1.0",   target: "",                    run: true }
+          - { name: linux llvm,           os: ubuntu-24.04, toolchain: "llvm@23.1.3",  install: "llvm 23.1.3",  target: "",                    run: true }
+          - { name: linux musl static,    os: ubuntu-24.04, toolchain: "gcc@16.1.0",   install: "gcc 16.1.0",   target: "x86_64-linux-musl",   run: true }
+          - { name: linux aarch64 musl,   os: ubuntu-24.04, toolchain: "gcc@16.1.0",   install: "gcc 16.1.0",   target: "aarch64-linux-musl",  run: false }
+          - { name: macos llvm,           os: macos-15,     toolchain: "llvm@23.1.3",  install: "llvm 23.1.3",  target: "",                    run: true }
+          - { name: windows llvm,         os: windows-2025, toolchain: "llvm@23.1.3",  install: "llvm 23.1.3",  target: "",                    run: true }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: asset-${{ matrix.version }}
+          path: ${{ runner.temp }}/asset-dl
+      - name: Install mcpp
+        uses: mcpp-community/setup-mcpp@v1
+        with:
+          version: ${{ env.MCPP_VERSION }}
+          toolchains: ${{ matrix.config.install }}
+      - name: Build and run the consumer against the archive
+        run: |
+          set -euo pipefail
+          V="${{ matrix.version }}"
+          mkdir -p "$RUNNER_TEMP/asset"
+          tar -xzf "$RUNNER_TEMP/asset-dl/openssl-$V-mcpp.tar.gz" -C "$RUNNER_TEMP/asset"
+          asset="$RUNNER_TEMP/asset/openssl-$V"
+          if command -v cygpath >/dev/null; then asset=$(cygpath -m "$asset"); fi
+          mkdir -p "$RUNNER_TEMP/consumer"
+          cp -r mcpp/tests/consumer/src "$RUNNER_TEMP/consumer/"
+          sed "s#@ASSET@#$asset#" mcpp/tests/consumer/mcpp.toml.in > "$RUNNER_TEMP/consumer/mcpp.toml"
+          cd "$RUNNER_TEMP/consumer"
+          mcpp --version
+          args=(--toolchain "${{ matrix.config.toolchain }}")
+          if [ -n "${{ matrix.config.target }}" ]; then args+=(--target "${{ matrix.config.target }}"); fi
+          if [ "${{ matrix.config.run }}" = true ]; then
+            mcpp run "${args[@]}" -- "$V" | tee out.txt
+            grep -q "^OpenSSL $V " out.txt
+            grep -q '^ok$' out.txt
+          else
+            mcpp build "${args[@]}"
+          fi
+
+  tooling:
+    name: tooling checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -I -m py_compile mcpp/tools/mcppossl.py
