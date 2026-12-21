@@ -171,7 +171,8 @@ jobs:
           set -euo pipefail
           V="${{ matrix.version }}"
           mkdir -p "$RUNNER_TEMP/asset"
-          tar -xzf "$RUNNER_TEMP/asset-dl/openssl-$V-mcpp.tar.gz" -C "$RUNNER_TEMP/asset"
+          # Relative paths: a drive letter makes GNU tar look for a host named D.
+          (cd "$RUNNER_TEMP/asset-dl" && tar -xzf "openssl-$V-mcpp.tar.gz" -C ../asset)
           asset="$RUNNER_TEMP/asset/openssl-$V"
           if command -v cygpath >/dev/null; then asset=$(cygpath -m "$asset"); fi
           mkdir -p "$RUNNER_TEMP/consumer"
