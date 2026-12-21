@@ -560,6 +560,11 @@ def cmd_branch(a):
         # business in a package branch.
         if os.path.isdir(os.path.join(wt, ".github")):
             git(wt, "rm", "-rq", ".github")
+        # Upstream's .gitignore lists the files its build generates, which are the
+        # files this branch exists to carry: add the overlay by name, forced.
+        overlay_files = sorted(tree_files(os.path.join(a.overlay, "files")))
+        for i in range(0, len(overlay_files), 200):
+            git(wt, "add", "-f", "--", *overlay_files[i:i + 200])
         git(wt, "add", "-A")
         # I1 against the upstream tag.
         names = git(wt, "diff", "--cached", "--name-status", "--no-renames", tag).splitlines()
@@ -580,6 +585,14 @@ def cmd_branch(a):
         head = git(wt, "rev-parse", "HEAD")
         git(repo, "branch", "-f", branch, head)
         print(f"{branch} -> {head}")
+        # What is COMMITTED, not what the worktree holds (ignored files would hide here).
+        import tempfile
+        with tempfile.TemporaryDirectory() as export:
+            r = subprocess.run(["git", "-C", wt, "archive", "--format=tar", "HEAD"], capture_output=True, check=True)
+            with tarfile.open(fileobj=io.BytesIO(r.stdout)) as t:
+                t.extractall(export, filter="data") if sys.version_info >= (3, 12) else t.extractall(export)
+            ident = hashlib.sha256(build_tar(export, v)).hexdigest()
+        print(f"sha256 {ident}  (uncompressed tar of the committed tree)")
         print(wt)
     finally:
         pass
