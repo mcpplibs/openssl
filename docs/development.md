@@ -33,8 +33,9 @@ The workflow builds every version's archive and runs:
   aarch64; riscv64 under qemu), macOS arm64 and Windows, plus once without the default
   features. macOS x86_64 is packaged and not built: mcpp has no release for that host;
 - **parity** (Linux and macOS): OpenSSL built its own way on the same machine must
-  export the same symbols, and the package must reach 90% of its AES-256-GCM, SHA-256,
-  RSA-2048 and ECDSA P-256 speed (the best of five runs, the two programs taking
+  export the same symbols and detect the same CPU features, and the package must reach
+  90% (85% on the noisier macOS runners) of its AES-256-GCM, SHA-256, RSA-2048 and
+  ECDSA P-256 speed (the best of five runs, the two programs taking
   turns). Linux aarch64 is a musl target (mcpp's default there), so OpenSSL's side is built
   with the same musl compiler: on musl it leaves async fibres out and detects fewer CPU
   features, and a build against the machine's glibc would be a different library.
