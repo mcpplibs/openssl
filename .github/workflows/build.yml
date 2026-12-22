@@ -1,7 +1,7 @@
 name: Build
 
 # Generate, assemble and test the mcpp source package of an upstream OpenSSL
-# release on Linux, macOS and Windows. Nothing is published from here: the
+# release for Linux, macOS and Windows. Nothing is published from here: the
 # release steps (branch, tag, archive) are in mcpp/README.md.
 
 on:
@@ -10,7 +10,7 @@ on:
     inputs:
       versions:
         description: Upstream versions, space separated
-        default: "3.5.10 4.1.1"
+        default: "3.5.1 3.5.9 3.5.10 4.1.1"
 
 permissions:
   contents: read
@@ -21,7 +21,7 @@ concurrency:
 
 env:
   MCPP_VERSION: "2026.12.13.2"
-  DEFAULT_VERSIONS: "3.5.10 4.1.1"
+  DEFAULT_VERSIONS: "3.5.1 3.5.9 3.5.10 4.1.1"
 
 jobs:
   plan:
@@ -37,7 +37,7 @@ jobs:
           echo "versions=$json" >> "$GITHUB_OUTPUT"
 
   generate:
-    name: generate ${{ matrix.version }} (${{ matrix.platform }})
+    name: generate ${{ matrix.version }} (${{ matrix.profile }})
     needs: plan
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -45,11 +45,14 @@ jobs:
       fail-fast: false
       matrix:
         version: ${{ fromJSON(needs.plan.outputs.versions) }}
-        platform: [unix, darwin, windows]
+        profile: [linux-x86_64, linux-aarch64, generic64, darwin-x86_64, darwin-arm64, windows]
         include:
-          - { platform: unix,    os: ubuntu-24.04 }
-          - { platform: darwin,  os: ubuntu-24.04 }
-          - { platform: windows, os: windows-2025 }
+          - { profile: linux-x86_64,  os: ubuntu-24.04 }
+          - { profile: linux-aarch64, os: ubuntu-24.04 }
+          - { profile: generic64,     os: ubuntu-24.04 }
+          - { profile: darwin-x86_64, os: macos-15 }
+          - { profile: darwin-arm64,  os: macos-15 }
+          - { profile: windows,       os: windows-2025 }
     defaults:
       run:
         shell: bash
@@ -59,32 +62,32 @@ jobs:
         with:
           python-version: "3.12"
       - name: Visual Studio environment (nmake, cl)
-        if: matrix.platform == 'windows'
+        if: matrix.profile == 'windows'
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
       - name: Strawberry Perl (the perl that writes Windows paths)
-        if: matrix.platform == 'windows'
+        if: matrix.profile == 'windows'
         run: |
           if [ ! -x /c/Strawberry/perl/bin/perl.exe ]; then choco install strawberryperl -y --no-progress; fi
           /c/Strawberry/perl/bin/perl.exe -v | head -2
       - name: Fetch and verify the upstream release
         run: python -I mcpp/tools/mcppossl.py fetch "${{ matrix.version }}" "$RUNNER_TEMP/dl"
-      - name: Configure and generate (${{ matrix.platform }})
+      - name: Configure and generate (${{ matrix.profile }})
         run: |
-          if [ "${{ matrix.platform }}" = windows ]; then
+          if [ "${{ matrix.profile }}" = windows ]; then
             perl='C:/Strawberry/perl/bin/perl.exe'; make=nmake
           else
             perl=perl; make=make
           fi
           python -I mcpp/tools/mcppossl.py configure \
             --pristine "$RUNNER_TEMP/dl/openssl-${{ matrix.version }}" \
-            --platform "${{ matrix.platform }}" \
+            --platform "${{ matrix.profile }}" \
             --work "$RUNNER_TEMP/work" --out "$RUNNER_TEMP/out" \
             --perl "$perl" --make "$make"
       - uses: actions/upload-artifact@v4
         with:
-          name: variant-${{ matrix.version }}-${{ matrix.platform }}
+          name: variant-${{ matrix.version }}-${{ matrix.profile }}
           path: ${{ runner.temp }}/out
           if-no-files-found: error
 
@@ -109,7 +112,7 @@ jobs:
       - name: Lay the variants out
         run: |
           cd "$RUNNER_TEMP/var"
-          for p in unix darwin windows; do mv "variant-${{ matrix.version }}-$p" "$p"; done
+          for d in variant-${{ matrix.version }}-*; do mv "$d" "${d#variant-${{ matrix.version }}-}"; done
           ls
       - name: Fetch the upstream release
         run: python -I mcpp/tools/mcppossl.py fetch "${{ matrix.version }}" "$RUNNER_TEMP/dl"
@@ -146,12 +149,16 @@ jobs:
       matrix:
         version: ${{ fromJSON(needs.plan.outputs.versions) }}
         config:
-          - { name: linux gcc,            os: ubuntu-24.04, toolchain: "gcc@16.1.0",   install: "gcc 16.1.0",   target: "",                    run: true }
-          - { name: linux llvm,           os: ubuntu-24.04, toolchain: "llvm@23.1.3",  install: "llvm 23.1.3",  target: "",                    run: true }
-          - { name: linux musl static,    os: ubuntu-24.04, toolchain: "gcc@16.1.0",   install: "gcc 16.1.0",   target: "x86_64-linux-musl",   run: true }
-          - { name: linux aarch64 musl,   os: ubuntu-24.04, toolchain: "gcc@16.1.0",   install: "gcc 16.1.0",   target: "aarch64-linux-musl",  run: false }
-          - { name: macos llvm,           os: macos-15,     toolchain: "llvm@23.1.3",  install: "llvm 23.1.3",  target: "",                    run: true }
-          - { name: windows llvm,         os: windows-2025, toolchain: "llvm@23.1.3",  install: "llvm 23.1.3",  target: "",                    run: true }
+          - { name: linux gcc,           os: ubuntu-24.04,     toolchain: "gcc@16.1.0",  install: "gcc 16.1.0",  target: "",                    run: true }
+          - { name: linux llvm,          os: ubuntu-24.04,     toolchain: "llvm@23.1.3", install: "llvm 23.1.3", target: "",                    run: true }
+          - { name: linux musl static,   os: ubuntu-24.04,     toolchain: "gcc@16.1.0",  install: "gcc 16.1.0",  target: "x86_64-linux-musl",   run: true }
+          - { name: linux aarch64,       os: ubuntu-24.04-arm, toolchain: "gcc@16.1.0",  install: "gcc 16.1.0",  target: "",                    run: true }
+          - { name: linux aarch64 cross, os: ubuntu-24.04,     toolchain: "gcc@16.1.0",  install: "gcc 16.1.0",  target: "aarch64-linux-musl",  run: false }
+          - { name: linux riscv64,       os: ubuntu-24.04,     toolchain: "gcc@16.1.0",  install: "gcc 16.1.0",  target: "riscv64-linux-musl",  run: true }
+          - { name: linux consumer -O0,  os: ubuntu-24.04,     toolchain: "gcc@16.1.0",  install: "gcc 16.1.0",  target: "",                    run: true, plain: true }
+          - { name: macos arm64,         os: macos-15,         toolchain: "llvm@23.1.3", install: "llvm 23.1.3", target: "",                    run: true }
+          - { name: macos x86_64,        os: macos-15-intel,   toolchain: "llvm@23.1.3", install: "llvm 23.1.3", target: "",                    run: true }
+          - { name: windows llvm,        os: windows-2025,     toolchain: "llvm@23.1.3", install: "llvm 23.1.3", target: "",                    run: true }
     defaults:
       run:
         shell: bash
@@ -178,6 +185,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/consumer"
           cp -r mcpp/tests/consumer/src "$RUNNER_TEMP/consumer/"
           sed "s#@ASSET@#$asset#" mcpp/tests/consumer/mcpp.toml.in > "$RUNNER_TEMP/consumer/mcpp.toml"
+          if [ "${{ matrix.config.plain }}" = true ]; then
+            # Without the `optimized` default feature the library follows the consumer's profile.
+            sed -i 's#^\(compat.openssl = {.*\) }$#\1, default-features = false }#' "$RUNNER_TEMP/consumer/mcpp.toml"
+            grep -q 'default-features = false' "$RUNNER_TEMP/consumer/mcpp.toml"
+          fi
           cd "$RUNNER_TEMP/consumer"
           mcpp --version
           args=(--toolchain "${{ matrix.config.toolchain }}")
@@ -190,6 +202,45 @@ jobs:
             mcpp build "${args[@]}"
           fi
 
+  parity:
+    name: parity ${{ matrix.version }} (${{ matrix.config.name }})
+    needs: [plan, assemble]
+    runs-on: ${{ matrix.config.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(needs.plan.outputs.versions) }}
+        config:
+          - { name: linux x86_64,  os: ubuntu-24.04,     toolchain: "gcc@16.1.0",  install: "gcc 16.1.0" }
+          - { name: linux aarch64, os: ubuntu-24.04-arm, toolchain: "gcc@16.1.0",  install: "gcc 16.1.0" }
+          - { name: macos arm64,   os: macos-15,         toolchain: "llvm@23.1.3", install: "llvm 23.1.3" }
+          - { name: macos x86_64,  os: macos-15-intel,   toolchain: "llvm@23.1.3", install: "llvm 23.1.3" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: asset-${{ matrix.version }}
+          path: ${{ runner.temp }}/asset-dl
+      - name: Install mcpp
+        uses: mcpp-community/setup-mcpp@v1
+        with:
+          version: ${{ env.MCPP_VERSION }}
+          toolchains: ${{ matrix.config.install }}
+      - name: Same symbols and speed as OpenSSL's own build
+        run: |
+          set -euo pipefail
+          V="${{ matrix.version }}"
+          python -I mcpp/tools/mcppossl.py fetch "$V" "$RUNNER_TEMP/dl"
+          mkdir -p "$RUNNER_TEMP/asset"
+          tar -xzf "$RUNNER_TEMP/asset-dl/openssl-$V-mcpp.tar.gz" -C "$RUNNER_TEMP/asset"
+          python -I mcpp/tests/parity.py --pristine "$RUNNER_TEMP/dl/openssl-$V" \
+            --asset "$RUNNER_TEMP/asset/openssl-$V" --work "$RUNNER_TEMP/parity" \
+            --toolchain "${{ matrix.config.toolchain }}"
+
   tooling:
     name: tooling checks
     runs-on: ubuntu-24.04
@@ -198,4 +249,4 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -I -m py_compile mcpp/tools/mcppossl.py
+      - run: python -I -m py_compile mcpp/tools/mcppossl.py mcpp/tests/parity.py

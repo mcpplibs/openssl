@@ -2,8 +2,8 @@
 # Run inside an upstream OpenSSL tree after `perl Configure ...`.
 #
 # Reads the configuration OpenSSL's own build system computed (configdata.pm) and
-# writes a JSON description of what libcrypto + libssl are built from: the C
-# sources, the generated files they need, the macros and the system libraries.
+# writes a JSON description of what libcrypto + libssl are built from: the C and
+# assembly sources, the generated files they need, the macros and the system libraries.
 # With --make <make program> it also runs `build_generated` for the files the
 # closure needs, so a unix tree ends up holding every generated header and C file.
 #
@@ -31,7 +31,7 @@ sub visit {
     my ($name) = @_;
     return if $visited{$name}++;
     if (!exists $unified_info{sources}{$name}) {
-        die "Unexpected library source: $name\n" unless $name =~ /\.c$/;
+        die "Unexpected library source: $name\n" unless $name =~ /\.(c|s|S)$/;
         $sources{$name} = 1;
         $generated{$name} = 1 if exists $unified_info{generate}{$name};
         return;
@@ -39,7 +39,7 @@ sub visit {
     for my $dep (@{$unified_info{depends}{$name} // []}) {
         if (exists $unified_info{sources}{$dep}) {
             visit($dep);
-        } elsif (exists $unified_info{generate}{$dep} && $dep =~ /\.(c|h)$/) {
+        } elsif (exists $unified_info{generate}{$dep} && $dep =~ /\.(c|h|s|S|inc)$/) {
             $generated{$dep} = 1;
         }
     }
