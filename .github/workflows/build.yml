@@ -2,7 +2,7 @@ name: Build
 
 # Generate, assemble and test the mcpp source package of an upstream OpenSSL
 # release for Linux, macOS and Windows. Nothing is published from here: the
-# release steps (branch, tag, archive) are in mcpp/README.md.
+# release steps (branch, tag, archive) are in docs/releasing.md.
 
 on:
   pull_request:
