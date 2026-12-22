@@ -4,10 +4,16 @@
 
 ```
 mcpp/tools/mcppossl.py    fetch / configure / assemble / overlay / pack / check / branch
+mcpp/tools/package.sh     one version: generate, assemble, check, pack (the windows
+                          configuration is generated on Windows and passed in)
+mcpp/tools/each-version.sh  runs one of the per-version scripts for every version
 mcpp/tools/prepare.pl     reads configdata.pm: the source closure, the defines, the system libraries
 mcpp/tests/consumer/      the program that is built against the archive
+mcpp/tests/consumer.sh    builds and runs it for one version
 mcpp/tests/parity.py      symbols and speed against OpenSSL's own build (bench/)
-.github/workflows/build.yml
+mcpp/tests/parity.sh      parity.py for one version
+.github/workflows/build.yml   Linux and Windows
+.github/workflows/macos.yml   macOS, in one job
 ```
 
 ## Rules the tooling keeps
@@ -26,7 +32,9 @@ published beside it is checked).
 
 ## Tests
 
-The workflow builds every version's archive and runs:
+The workflows build every version's archive and run, one job per runner
+configuration going through the versions in turn (macOS in a single job, which
+packs an archive without the windows configuration for itself):
 
 - **consumer**: known-answer tests (SHA-256, HMAC-SHA-256, AES-GCM) and a TLS 1.3
   handshake with a record round trip, on Linux (x86_64 with GCC, LLVM and static musl;

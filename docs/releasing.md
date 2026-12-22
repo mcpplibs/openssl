@@ -8,20 +8,20 @@
 
 ## Steps
 
-1. Run the **Build** workflow for the upstream version (`workflow_dispatch`, input
-   `versions`). It generates on Linux, macOS and Windows, assembles, and tests the
-   archive. Download the artifacts `overlay-<version>` and `asset-<version>` of a
-   green run.
+1. Run the **Build** and **macOS** workflows for the upstream version
+   (`workflow_dispatch`, input `versions`). When both are green, download the
+   artifacts `overlay` and `asset` of the Build run; they hold `<version>/` and
+   `openssl-<version>-mcpp.tar.gz` with its `<version>.tar.sha256`.
 2. In a clone that has the upstream tag, commit the overlay as `mcpp/<version>`:
 
    ```
-   python -I mcpp/tools/mcppossl.py branch --version <v> --repo <clone> --overlay <overlay dir> --worktree <dir>
+   python -I mcpp/tools/mcppossl.py branch --version <v> --repo <clone> --overlay <overlay>/<v> --worktree <dir>
    ```
 
    It refuses anything rule I1 does not allow. For a later release of a line it commits
    on the branch, first removing what the previous release added.
 3. Pack the worktree and compare the printed uncompressed-tar sha256 with the
-   artifact's `tar.sha256`. Equal means the branch is exactly what the workflow tested:
+   artifact's `<version>.tar.sha256`. Equal means the branch is exactly what the workflow tested:
 
    ```
    python -I mcpp/tools/mcppossl.py pack --tree <worktree> --out <archive>

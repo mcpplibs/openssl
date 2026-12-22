@@ -392,7 +392,8 @@ def make_manifest(version, variants):
         'optimized = { flags = [ { glob = "**/*.c", cflags = ["-O3"] } ] }',
         "",
     ]
-    for name, profile in PROFILES.items():
+    for name in variants:
+        profile = PROFILES[name]
         flags = cflags_for([d for d in defs[name] if d not in shared_defs])
         if profile["os"] == "linux":
             flags.append("-pthread")
@@ -403,7 +404,9 @@ def make_manifest(version, variants):
         lines.append("")
     for os_name in ("linux", "macos", "windows"):
         libs = {tuple(sorted(set(libs_from_ex_libs(variants[k]["ex_libs"]))))
-                for k, p in PROFILES.items() if p["os"] == os_name}
+                for k in variants if PROFILES[k]["os"] == os_name}
+        if not libs:
+            continue
         if len(libs) != 1:
             die(f"the {os_name} profiles name different system libraries: {sorted(libs)}")
         libs = list(libs.pop())
@@ -420,7 +423,11 @@ def is_asm(rel):
 
 
 def cmd_assemble(a):
-    variants = {k: load_variant(os.path.join(a.variants, k)) for k in PROFILES}
+    wanted = a.profiles.split(",") if a.profiles else list(PROFILES)
+    if set(wanted) - set(PROFILES) or REFERENCE not in wanted:
+        die(f"--profiles takes {', '.join(PROFILES)}, and needs {REFERENCE}")
+    names = [k for k in PROFILES if k in wanted]
+    variants = {k: load_variant(os.path.join(a.variants, k)) for k in names}
     version = variants[REFERENCE]["version"]
     for name, v in variants.items():
         if v["version"] != version:
@@ -433,12 +440,13 @@ def cmd_assemble(a):
         shutil.rmtree(out)
     files_out = os.path.join(out, "files")
     os.makedirs(files_out)
-    files = {k: os.path.join(a.variants, k, "files") for k in PROFILES}
+    files = {k: os.path.join(a.variants, k, "files") for k in names}
 
     # The per-platform copies of the headers Configure writes.
     dispatched = [r for r in VARIANT_FILES if os.path.isfile(os.path.join(files[REFERENCE], r))]
     variant_names = []
-    for name, profile in PROFILES.items():
+    for name in names:
+        profile = PROFILES[name]
         have = [r for r in VARIANT_FILES if os.path.isfile(os.path.join(files[name], r))]
         if have != dispatched:
             die(f"{name} produced the variant files {have}, {REFERENCE} {dispatched}")
@@ -468,7 +476,7 @@ def cmd_assemble(a):
     # copy per platform. Assembly is per profile by nature and ships per profile.
     uset = set(generated) - {BUILDINF}
     asm_files = []
-    for name in PROFILES:
+    for name in names:
         pfiles = files[name]
         found = tree_files(pfiles)
         for rel in sorted(r for r in found if is_asm(r)):
@@ -503,13 +511,14 @@ def cmd_assemble(a):
     write(files_out, "mcpp.toml", manifest)
     write(files_out, "NOTICE-MCPP.md", NOTICE.format(version=version))
     meta = {"version": version, "sources": len(common), "extra": {k: len(v) for k, v in extra.items()},
-            "asm": {k: sum(1 for x in asm_files if x.startswith(f"asm/{k}/")) for k in PROFILES},
+            "profiles": names,
+            "asm": {k: sum(1 for x in asm_files if x.startswith(f"asm/{k}/")) for k in names},
             "new_files": sorted(set(generated) | set(variant_names) | set(asm_files)
                                 | set(dispatched) | {"mcpp.toml", "NOTICE-MCPP.md"}),
             "modified_files": [PATCHED], "replaced_by_dispatch": dispatched}
-    for name, profile in PROFILES.items():
-        if profile["asm"] != bool(meta["asm"][name]):
-            die(f"{name}: asm={profile['asm']} but it produced {meta['asm'][name]} assembly files")
+    for name in names:
+        if PROFILES[name]["asm"] != bool(meta["asm"][name]):
+            die(f"{name}: asm={PROFILES[name]['asm']} but it produced {meta['asm'][name]} assembly files")
     with open(os.path.join(out, "overlay.json"), "w") as f:
         json.dump(meta, f, indent=1, sort_keys=True)
     print(f"overlay: {len(meta['new_files'])} new files, {len(common)} common sources, "
@@ -632,6 +641,10 @@ def cmd_branch(a):
     repo = os.path.abspath(a.repo)
     tag = f"openssl-{v}"
     branch = f"mcpp/{v}"
+    with open(os.path.join(a.overlay, "overlay.json")) as f:
+        missing = set(PROFILES) - set(json.load(f)["profiles"])
+    if missing:
+        die(f"the overlay was assembled without {', '.join(sorted(missing))}: not a release")
     git(repo, "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}")
     have = git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", check=False)
     base = branch if have else tag
@@ -744,6 +757,7 @@ def main():
     p = sub.add_parser("assemble")
     p.add_argument("--pristine", required=True); p.add_argument("--variants", required=True)
     p.add_argument("--out", required=True); p.add_argument("--version", default=None)
+    p.add_argument("--profiles", help="comma separated; a test archive for one host. Default: all")
     p.set_defaults(fn=cmd_assemble)
     p = sub.add_parser("overlay"); p.add_argument("--overlay", required=True); p.add_argument("--tree", required=True)
     p.set_defaults(fn=cmd_overlay)
