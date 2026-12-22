@@ -1,8 +1,10 @@
 # mcpplibs/openssl
 
+[![Upstream: openssl/openssl](https://img.shields.io/badge/upstream-openssl%2Fopenssl-721412?style=for-the-badge&logo=openssl&logoColor=white)](https://github.com/openssl/openssl)
+
 OpenSSL packaged as a source library for [mcpp](https://github.com/mcpp-community/mcpp).
-It is a fork of [openssl/openssl](https://github.com/openssl/openssl): the sources are
-upstream's, and building them needs a C compiler and mcpp, not Perl or `make`.
+The sources are upstream's releases; building them needs a C compiler and mcpp, not Perl
+or `make`.
 
 ## Use it
 
