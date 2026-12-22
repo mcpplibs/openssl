@@ -26,7 +26,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OPTIONS = ["no-shared", "no-dso", "no-tests", "no-apps", "no-engine", "--libdir=lib"]
-ROUNDS = 3
+ROUNDS = 5
 
 
 def run(cmd, cwd=None, capture=False):
@@ -64,12 +64,15 @@ def musl_compiler(project):
     sys.exit("error: no compile command for the package's crypto/cryptlib.c")
 
 
-def rates(program):
-    best = {}
+def rates(*programs):
+    """The best rates of each program. The programs take turns, so that a runner
+    whose speed changes during the check changes it for both."""
+    best = [{} for _ in programs]
     for _ in range(ROUNDS):
-        for line in run([program], capture=True).splitlines():
-            name, value = line.split()
-            best[name] = max(best.get(name, 0.0), float(value))
+        for program, found in zip(programs, best):
+            for line in run([program], capture=True).splitlines():
+                name, value = line.split()
+                found[name] = max(found.get(name, 0.0), float(value))
     return best
 
 
@@ -136,7 +139,7 @@ def main():
         extra.append("-static")
     run([cxx, "-O2", "-std=c++17", "-I" + os.path.join(upstream, "include"),
          os.path.join(HERE, "bench", "main.cpp"), *libs, *extra, "-o", reference])
-    theirs, ours = rates(reference), rates(programs[0])
+    theirs, ours = rates(reference, programs[0])
     for name in theirs:
         ratio = ours[name] / theirs[name]
         print(f"speed: {name:16} OpenSSL's build {theirs[name]:9.0f}  package {ours[name]:9.0f}  {ratio:.2f}")

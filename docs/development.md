@@ -30,12 +30,12 @@ The workflow builds every version's archive and runs:
 
 - **consumer**: known-answer tests (SHA-256, HMAC-SHA-256, AES-GCM) and a TLS 1.3
   handshake with a record round trip, on Linux (x86_64 with GCC, LLVM and static musl;
-  aarch64; riscv64 under qemu), macOS (arm64 and x86_64) and Windows, plus once
-  without the default features;
+  aarch64; riscv64 under qemu), macOS arm64 and Windows, plus once without the default
+  features. macOS x86_64 is packaged and not built: mcpp has no release for that host;
 - **parity** (Linux and macOS): OpenSSL built its own way on the same machine must
   export the same symbols, and the package must reach 90% of its AES-256-GCM, SHA-256,
-  RSA-2048 and ECDSA P-256 speed.
-  Linux aarch64 is a musl target (mcpp's default there), so OpenSSL's side is built
+  RSA-2048 and ECDSA P-256 speed (the best of five runs, the two programs taking
+  turns). Linux aarch64 is a musl target (mcpp's default there), so OpenSSL's side is built
   with the same musl compiler: on musl it leaves async fibres out and detects fewer CPU
   features, and a build against the machine's glibc would be a different library.
 
