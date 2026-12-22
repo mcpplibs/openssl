@@ -1,10 +1,13 @@
-// How fast is this build of OpenSSL? One line per operation, `<name> <rate>`,
-// higher is faster. parity.py builds this program twice, against the package and
+// How fast is this build of OpenSSL, and what CPU does it see? One line per
+// operation, `<name> <rate>`, higher is faster, and a `cpu <features>` line.
+// parity.py builds this program twice, against the package and
 // against OpenSSL's own build of the same version, and compares the two.
+#include <openssl/crypto.h>
 #include <openssl/evp.h>
 
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 template <class Op>
@@ -57,6 +60,10 @@ int main() {
     EVP_PKEY_free(rsa);
     EVP_PKEY_free(ec);
 
+    // "CPUINFO: OPENSSL_armcap=0xbd": the features the assembly is chosen by.
+    const char* info = OpenSSL_version(OPENSSL_CPU_INFO);
+    const char* last = std::strrchr(info, ' ');
+    std::printf("cpu %s\n", last ? last + 1 : info);
     std::printf("aes-256-gcm %.0f\n", gcm * in.size() / 1e6);
     std::printf("sha-256 %.0f\n", sha * in.size() / 1e6);
     std::printf("rsa-2048-sign %.0f\n", rsa_rate);

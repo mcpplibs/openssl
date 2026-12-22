@@ -8,6 +8,7 @@ OpenSSL leaves async fibres out on musl and reads fewer CPU features there, so a
 build against this machine's glibc is not the same library. Then:
 
   symbols  the two export the same set of external symbols
+  cpu      the two detect the same CPU features
   speed    the package reaches --min-ratio of OpenSSL's own build
 
 Run from a runner that has a C compiler, make and perl (unix only). Python 3
@@ -65,15 +66,19 @@ def musl_compiler(project):
 
 
 def rates(*programs):
-    """The best rates of each program. The programs take turns, so that a runner
-    whose speed changes during the check changes it for both."""
-    best = [{} for _ in programs]
+    """The best rates of each program, and the CPU features it reports. The programs
+    take turns, so that a runner whose speed changes during the check changes it for
+    both."""
+    best, cpus = [{} for _ in programs], [None] * len(programs)
     for _ in range(ROUNDS):
-        for program, found in zip(programs, best):
+        for i, program in enumerate(programs):
             for line in run([program], capture=True).splitlines():
-                name, value = line.split()
-                found[name] = max(found.get(name, 0.0), float(value))
-    return best
+                name, value = line.split(None, 1)
+                if name == "cpu":
+                    cpus[i] = value
+                else:
+                    best[i][name] = max(best[i].get(name, 0.0), float(value))
+    return best, cpus
 
 
 def main():
@@ -139,7 +144,10 @@ def main():
         extra.append("-static")
     run([cxx, "-O2", "-std=c++17", "-I" + os.path.join(upstream, "include"),
          os.path.join(HERE, "bench", "main.cpp"), *libs, *extra, "-o", reference])
-    theirs, ours = rates(reference, programs[0])
+    (theirs, ours), (their_cpu, our_cpu) = rates(reference, programs[0])
+    print(f"cpu: OpenSSL's build {their_cpu}, the package {our_cpu}")
+    if their_cpu != our_cpu:
+        failed.append("the package detects other CPU features than OpenSSL's build")
     for name in theirs:
         ratio = ours[name] / theirs[name]
         print(f"speed: {name:16} OpenSSL's build {theirs[name]:9.0f}  package {ours[name]:9.0f}  {ratio:.2f}")
