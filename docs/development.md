@@ -35,5 +35,8 @@ The workflow builds every version's archive and runs:
 - **parity** (Linux and macOS): OpenSSL built its own way on the same machine must
   export the same symbols, and the package must reach 90% of its AES-256-GCM, SHA-256,
   RSA-2048 and ECDSA P-256 speed.
+  Linux aarch64 is a musl target (mcpp's default there), so OpenSSL's side is built
+  with the same musl compiler: on musl it leaves async fibres out and detects fewer CPU
+  features, and a build against the machine's glibc would be a different library.
 
 OpenSSL's own test suite is not run.
