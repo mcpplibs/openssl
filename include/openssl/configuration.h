@@ -1,9 +1,9 @@
 /*
  * mcpplibs/openssl: platform dispatch for OpenSSL's generated configuration.
  *
- * OpenSSL's Configure writes one configuration.h per platform. The three files
- * below are Configure's output, unchanged, for unix (linux-generic64), darwin (darwin64-arm64-cc), windows (VC-WIN64A).
- * Only 64-bit targets are covered: the unix file assumes an LP64 model.
+ * OpenSSL's Configure writes one configuration.h per platform. The files below
+ * are Configure's output, unchanged, for linux-x86_64 (linux-x86_64), linux-aarch64 (linux-aarch64), generic64 (linux-generic64), darwin-x86_64 (darwin64-x86_64-cc), darwin-arm64 (darwin64-arm64-cc), windows (VC-WIN64A).
+ * Only 64-bit targets are covered: the unix files assume an LP64 model.
  */
 #ifndef MCPP_OPENSSL_CONFIGURATION_DISPATCH_H
 # define MCPP_OPENSSL_CONFIGURATION_DISPATCH_H
@@ -15,7 +15,18 @@
 # if defined(_WIN32)
 #  include <openssl/configuration_win64.h>
 # elif defined(__APPLE__)
-#  include <openssl/configuration_darwin64.h>
+#  include <TargetConditionals.h>
+#  if TARGET_OS_OSX && defined(__aarch64__)
+#   include <openssl/configuration_darwin_arm64.h>
+#  elif TARGET_OS_OSX && defined(__x86_64__)
+#   include <openssl/configuration_darwin_x86_64.h>
+#  else
+#   include <openssl/configuration_unix64.h>
+#  endif
+# elif defined(__linux__) && defined(__x86_64__)
+#  include <openssl/configuration_linux_x86_64.h>
+# elif defined(__linux__) && defined(__aarch64__)
+#  include <openssl/configuration_linux_aarch64.h>
 # else
 #  include <openssl/configuration_unix64.h>
 # endif
