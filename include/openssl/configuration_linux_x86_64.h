@@ -28,9 +28,6 @@ extern "C" {
  */
 
 /* clang-format off */
-# ifndef OPENSSL_SYS_MACOSX
-#  define OPENSSL_SYS_MACOSX 1
-# endif
 # define OPENSSL_CONFIGURED_API 40100
 # ifndef OPENSSL_RAND_SEED_OS
 #  define OPENSSL_RAND_SEED_OS
@@ -49,9 +46,6 @@ extern "C" {
 # endif
 # ifndef OPENSSL_NO_ASAN
 #  define OPENSSL_NO_ASAN
-# endif
-# ifndef OPENSSL_NO_ASM
-#  define OPENSSL_NO_ASM
 # endif
 # ifndef OPENSSL_NO_ATEXIT
 #  define OPENSSL_NO_ATEXIT
