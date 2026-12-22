@@ -12,8 +12,8 @@ work=$3
 here=$(cd "$(dirname "$0")" && pwd)
 
 mkdir -p "$work/asset" "$work/consumer"
-# Fed on stdin: a drive letter makes GNU tar look for a host named D.
-tar -xzf - -C "$work/asset" < "$assets/openssl-$V-mcpp.tar.gz"
+# No path is given to tar: it reads a drive letter as the name of a host.
+(cd "$work/asset" && tar -xzf -) < "$assets/openssl-$V-mcpp.tar.gz"
 asset="$work/asset/openssl-$V"
 if command -v cygpath >/dev/null; then asset=$(cygpath -m "$asset"); fi
 

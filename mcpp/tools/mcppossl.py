@@ -47,6 +47,8 @@ COMMON_OPTIONS = ["no-shared", "no-dso", "no-tests", "no-apps", "no-engine",
 #   header    the suffix of this profile's copies of the dispatched headers
 #   selector  the mcpp `[target.'cfg(...)']` selector its sources and macros go under
 #   os        the operating system its libraries are declared for
+#   cc        the compiler Configure and the assembly generators are given, where
+#             the target's own choice depends on the host
 PROFILES = {
     "linux-x86_64": {
         "target": "linux-x86_64", "asm": True, "header": "linux_x86_64", "os": "linux",
@@ -60,10 +62,10 @@ PROFILES = {
         "selector": 'any(all(linux, not(any(arch = "x86_64", arch = "aarch64"))), '
                     'not(any(linux, macos, windows)))'},
     "darwin-x86_64": {
-        "target": "darwin64-x86_64-cc", "asm": True, "header": "darwin_x86_64", "os": "macos",
+        "target": "darwin64-x86_64-cc", "cc": "clang", "asm": True, "header": "darwin_x86_64", "os": "macos",
         "selector": 'all(macos, arch = "x86_64")'},
     "darwin-arm64": {
-        "target": "darwin64-arm64-cc", "asm": True, "header": "darwin_arm64", "os": "macos",
+        "target": "darwin64-arm64-cc", "cc": "clang", "asm": True, "header": "darwin_arm64", "os": "macos",
         "selector": 'all(macos, arch = "aarch64")'},
     # Windows stays `no-asm`: the assembly needs NASM and a second set of rules.
     "windows": {
@@ -176,6 +178,11 @@ def cmd_configure(a):
     shutil.copytree(a.pristine, work)
     before = tree_files(work)
     env = dict(os.environ, SOURCE_DATE_EPOCH=SOURCE_DATE_EPOCH)
+    # perlasm asks the C compiler which instructions it may emit. The darwin targets
+    # name `cc`, which is gcc on a Linux host: that adds AVX-512 code to x86_64
+    # ChaCha20 and Poly1305 which OpenSSL's own build on macOS does not have.
+    if "cc" in profile:
+        env["CC"] = profile["cc"]
     run([a.perl, "Configure", profile["target"]] + options, cwd=work, env=env)
     run([a.perl, PREPARE, "--out", "mcpp_prepare.json", "--make", a.make], cwd=work, env=env)
     out = os.path.abspath(a.out)
