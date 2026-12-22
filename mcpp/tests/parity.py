@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Compare the package with OpenSSL's own build of the same version.
 
-OpenSSL's `Configure` and `make` build libcrypto and libssl on this machine with
-the options the package was generated with; mcpp builds the package. Then:
+mcpp builds the package; OpenSSL's `Configure` and `make` build libcrypto and
+libssl on this machine with the options the package was generated with, and with
+the package's compiler when that targets musl (mcpp's default on linux aarch64):
+OpenSSL leaves async fibres out on musl and reads fewer CPU features there, so a
+build against this machine's glibc is not the same library. Then:
 
   symbols  the two export the same set of external symbols
   speed    the package reaches --min-ratio of OpenSSL's own build
@@ -11,9 +14,12 @@ Run from a runner that has a C compiler, make and perl (unix only). Python 3
 standard library only; run with `python3 -I`.
 """
 import argparse
+import glob
+import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -47,6 +53,17 @@ def symbols(files):
     return found
 
 
+def musl_compiler(project):
+    """The C compiler mcpp built the package with, when that compiler targets musl."""
+    for database in glob.glob(os.path.join(project, "target", "*", "*", "compile_commands.json")):
+        with open(database) as f:
+            for entry in json.load(f):
+                if re.search(r"[/\\]crypto[/\\]cryptlib\.c$", entry["file"]):
+                    cc = (entry.get("arguments") or shlex.split(entry["command"]))[0]
+                    return cc if "-musl-" in os.path.basename(cc) else None
+    sys.exit("error: no compile command for the package's crypto/cryptlib.c")
+
+
 def rates(program):
     best = {}
     for _ in range(ROUNDS):
@@ -69,15 +86,6 @@ def main():
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
 
-    upstream = os.path.join(work, "upstream")
-    shutil.copytree(a.pristine, upstream)
-    target = []
-    if platform.system() == "Darwin":
-        target = ["darwin64-%s-cc" % ("arm64" if platform.machine() == "arm64" else "x86_64")]
-    run(["perl", "Configure", *target, *OPTIONS], cwd=upstream, capture=True)
-    run(["make", "-j%d" % (os.cpu_count() or 4), "build_libs"], cwd=upstream, capture=True)
-    libs = [os.path.join(upstream, "libssl.a"), os.path.join(upstream, "libcrypto.a")]
-
     project = os.path.join(work, "bench")
     shutil.copytree(os.path.join(HERE, "bench"), os.path.join(project, "src"),
                     ignore=shutil.ignore_patterns("mcpp.toml.in"))
@@ -87,6 +95,18 @@ def main():
         f.write(manifest)
     # The default profile: what a user gets from `mcpp build` with nothing else said.
     run(["mcpp", "build", "--toolchain", a.toolchain], cwd=project)
+
+    upstream = os.path.join(work, "upstream")
+    shutil.copytree(a.pristine, upstream)
+    target = []
+    if platform.system() == "Darwin":
+        target = ["darwin64-%s-cc" % ("arm64" if platform.machine() == "arm64" else "x86_64")]
+    cc = musl_compiler(project)
+    if cc:
+        target.append("CC=" + cc)
+    run(["perl", "Configure", *target, *OPTIONS], cwd=upstream, capture=True)
+    run(["make", "-j%d" % (os.cpu_count() or 4), "build_libs"], cwd=upstream, capture=True)
+    libs = [os.path.join(upstream, "libssl.a"), os.path.join(upstream, "libcrypto.a")]
 
     programs, objects = [], []
     for root, _, files in os.walk(os.path.join(project, "target")):
@@ -111,6 +131,9 @@ def main():
     reference = os.path.join(work, "bench-upstream")
     cxx = os.environ.get("CXX", "c++")
     extra = [] if platform.system() == "Darwin" else ["-ldl", "-pthread"]
+    if cc:
+        cxx = re.sub(r"gcc$", "g++", cc)
+        extra.append("-static")
     run([cxx, "-O2", "-std=c++17", "-I" + os.path.join(upstream, "include"),
          os.path.join(HERE, "bench", "main.cpp"), *libs, *extra, "-o", reference])
     theirs, ours = rates(reference), rates(programs[0])
