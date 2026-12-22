@@ -27,7 +27,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OPTIONS = ["no-shared", "no-dso", "no-tests", "no-apps", "no-engine", "--libdir=lib"]
-ROUNDS = 5
+ROUNDS = 15
 
 
 def run(cmd, cwd=None, capture=False):
@@ -66,19 +66,20 @@ def musl_compiler(project):
 
 
 def rates(*programs):
-    """The best rates of each program, and the CPU features it reports. The programs
-    take turns, so that a runner whose speed changes during the check changes it for
-    both."""
-    best, cpus = [{} for _ in programs], [None] * len(programs)
-    for _ in range(ROUNDS):
-        for i, program in enumerate(programs):
+    """Every rate each program reports, and the CPU features it reports. The programs
+    take turns, and every other round in the opposite order, so that a runner whose
+    speed changes during the check changes it for both."""
+    samples, cpus = [{} for _ in programs], [None] * len(programs)
+    for turn in range(ROUNDS):
+        order = list(enumerate(programs))
+        for i, program in order[::-1] if turn % 2 else order:
             for line in run([program], capture=True).splitlines():
                 name, value = line.split(None, 1)
                 if name == "cpu":
                     cpus[i] = value
                 else:
-                    best[i][name] = max(best[i].get(name, 0.0), float(value))
-    return best, cpus
+                    samples[i].setdefault(name, []).append(float(value))
+    return samples, cpus
 
 
 def main():
@@ -149,10 +150,13 @@ def main():
     if their_cpu != our_cpu:
         failed.append("the package detects other CPU features than OpenSSL's build")
     for name in theirs:
-        ratio = ours[name] / theirs[name]
-        print(f"speed: {name:16} OpenSSL's build {theirs[name]:9.0f}  package {ours[name]:9.0f}  {ratio:.2f}")
+        best_theirs, best_ours = max(theirs[name]), max(ours[name])
+        ratio = best_ours / best_theirs
+        print(f"speed: {name:16} OpenSSL's build {best_theirs:9.0f}  package {best_ours:9.0f}  {ratio:.2f}")
         if ratio < a.min_ratio:
             failed.append(f"{name} at {ratio:.2f} of OpenSSL's build")
+            for who, values in (("OpenSSL's build", theirs[name]), ("the package", ours[name])):
+                print(f"  {who}, every round: {' '.join(f'{v:.0f}' for v in values)}")
 
     if failed:
         sys.exit("error: " + "; ".join(failed))
