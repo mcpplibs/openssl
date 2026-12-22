@@ -1,112 +1,58 @@
 # mcpplibs/openssl
 
-OpenSSL as an mcpp-native source package. This repository is a fork of
-[openssl/openssl](https://github.com/openssl/openssl). The default branch (`main`)
-holds the tooling, the workflows and this document; each release line lives on a
-branch `mcpp/<upstream version>` that is an upstream tag plus a small, reviewable
-increment, and every release is published as
-`openssl-<upstream version>-mcpp<N>.tar.gz`.
+OpenSSL packaged as a source library for [mcpp](https://github.com/mcpp-community/mcpp).
+It is a fork of [openssl/openssl](https://github.com/openssl/openssl): the sources are
+upstream's, and building them needs a C compiler and mcpp, not Perl or `make`.
 
-```
-git diff openssl-3.5.10 mcpp/3.5.10      # everything this repository adds to upstream
+## Use it
+
+```toml
+[dependencies.compat]
+openssl = "3.5.10"
 ```
 
-| What | Where |
+```cpp
+#include <openssl/ssl.h>
+```
+
+The package is `compat.openssl` in [mcpp-index](https://github.com/mcpplibs/mcpp-index).
+
+## Versions
+
+| Version (branch) | Line | Upstream release | Download | Notes |
+|---|---|---|---|---|
+| [**3.5.10**](https://github.com/mcpplibs/openssl/tree/mcpp/3.5.10) | 3.5 LTS | 2026-12-01 | [v3.5.10-mcpp2](https://github.com/mcpplibs/openssl/releases/tag/v3.5.10-mcpp2) | Recommended |
+| [3.5.9](https://github.com/mcpplibs/openssl/tree/mcpp/3.5.9) | 3.5 LTS | 2026-09-29 | [v3.5.9-mcpp1](https://github.com/mcpplibs/openssl/releases/tag/v3.5.9-mcpp1) | The version most index packages pin |
+| [3.5.1](https://github.com/mcpplibs/openssl/tree/mcpp/3.5.1) | 3.5 LTS | 2025-07-01 | [v3.5.1-mcpp1](https://github.com/mcpplibs/openssl/releases/tag/v3.5.1-mcpp1) | For projects that pin it |
+| [4.1.1](https://github.com/mcpplibs/openssl/tree/mcpp/4.1.1) | 4.1 | 2026-12-01 | [v4.1.1-mcpp2](https://github.com/mcpplibs/openssl/releases/tag/v4.1.1-mcpp2) | Opt in: OpenSSL 4 changes the API |
+
+## Features
+
+| | |
 |---|---|
-| Package identity in the mcpp index | `compat.openssl` ([mcpp-index](https://github.com/mcpplibs/mcpp-index)) |
-| Release branch | `mcpp/<upstream version>` (an upstream tag, one commit on top) |
-| Release tag | `v<upstream version>-mcpp<N>` (never moved; a re-release is N+1) |
-| Release archive | `openssl-<upstream version>-mcpp<N>.tar.gz` (also on the GitCode mirror `mcpp-res/openssl`) |
-| Versions | 3.5.x (the LTS line, the default; 3.5.1, 3.5.9, 3.5.10) and 4.1.x (opt in) |
+| Platforms | Linux (glibc, musl), macOS, Windows; 64-bit |
+| Assembly | x86_64 and aarch64 on Linux and macOS |
+| Speed | Checked in CI against OpenSSL's own build: same symbols, at least 90% of its speed |
+| `optimized` (default) | `-O3` whatever profile your program is built with |
+| Licence | Apache-2.0 ([LICENSE](LICENSE)) |
 
-## What the package is
+To build the library with your program's own flags instead:
 
-OpenSSL's own build system (Perl `Configure`, `make`) decides which C files make up
-`libcrypto` and `libssl` and writes a few headers. The package keeps that result in
-the archive, so building it needs only a C compiler and mcpp:
-
-* the C sources, as OpenSSL ships them (the archive carries `crypto/`, `ssl/`,
-  `providers/` and `include/`: headers, C and assembly files only);
-* the headers and C files `Configure` and `make build_generated` write, generated once
-  per release by the workflow in this repository (not on the user's machine);
-* `mcpp.toml`, which lists exactly the sources OpenSSL's build reads;
-* the assembly files `Configure`'s perlasm scripts write, one tree per configuration under
-  `asm/<configuration>/`;
-* `include/openssl/configuration.h`, `include/crypto/dso_conf.h` and `include/crypto/bn_conf.h`
-  are small dispatchers over the per-configuration files `Configure` and the generator wrote.
-  Only 64-bit targets are covered.
-
-It is compiled by the consumer's toolchain: glibc, musl, macOS and Windows. Nothing is
-prebuilt.
-
-| Configuration | Targets | Assembly |
-|---|---|---|
-| `linux-x86_64` | Linux x86_64 | yes |
-| `linux-aarch64` | Linux aarch64 | yes |
-| `darwin-x86_64`, `darwin-arm64` | macOS | yes |
-| `windows` (`VC-WIN64A`) | Windows x86_64 | no (`no-asm`; the assembly needs NASM) |
-| `generic64` (`linux-generic64`) | every other 64-bit target, e.g. riscv64 | no (`no-asm`) |
-
-Every configuration is otherwise `no-shared no-dso no-engine no-apps no-tests`.
-
-**Optimization:** OpenSSL builds itself with `-O3`, and so does the package: the default
-feature `optimized` adds it to the C sources whatever profile the program is built with.
-`compat.openssl = { version = "...", default-features = false }` follows the program's
-profile instead. A graph in which any package asks for the default features keeps them.
-
-**Defaults the package cannot know:** `OPENSSLDIR` is `/usr/local/ssl` on unix and
-`C:/Program Files/Common Files/SSL` on Windows, so a program that wants the system's CA
-certificates must say where they are (`SSL_CTX_set_default_verify_paths` finds nothing
-there), or use `SSL_CERT_FILE` / `SSL_CERT_DIR`.
-
-**Test coverage:** this repository builds the archive and runs known-answer tests
-(SHA-256, HMAC-SHA-256, AES-GCM) plus a TLS 1.3 handshake and record round trip, on
-Linux (x86_64 with GCC, LLVM and static musl; aarch64; riscv64 under qemu), macOS (arm64
-and x86_64) and Windows. On Linux and macOS it also builds OpenSSL's own way on the same
-machine and requires the same exported symbols and at least 90% of its speed
-(`mcpp/tests/parity.py`). It does not run OpenSSL's own test suite.
-
-## Rules the tooling keeps
-
-| | Rule | Checked by |
-|---|---|---|
-| I1 | No upstream file changes, apart from `crypto/o_str.c` (musl's `strerror_r`); upstream's `.github/` is removed from the branch | `mcppossl.py branch` |
-| I3 | `mcpp.toml` lists the sources OpenSSL's build reads for each platform, and every listed file exists | `assemble`, `check` |
-| I4 | The manifest version is the upstream version (`opensslv.h`) | `check` |
-| I5 | The archive is deterministic: the uncompressed tar's sha256 is recorded and reproducible | `pack` |
-| I9 | Every upstream file in the archive equals the one in the official tarball, whose sha256 is checked against upstream's `.sha256` | `fetch`, `check` |
-| I10 | The C files and headers generated for every configuration equal the `generic64` ones, except the dispatched headers (the `Generated by makefile from ...` comment is normalised) | `assemble` |
-
-Not yet done: verifying the upstream tarball's PGP signature (only the `.sha256` published
-beside it is checked).
-
-## Layout of this branch
-
-```
-mcpp/tools/mcppossl.py    fetch / configure / assemble / overlay / pack / check / branch
-mcpp/tools/prepare.pl     reads configdata.pm: the source closure, the defines, the system libraries
-mcpp/tests/consumer/      the program that is built against the archive
-mcpp/tests/parity.py      symbols and speed against OpenSSL's own build (bench/)
-.github/workflows/build.yml
+```toml
+[dependencies.compat]
+openssl = { version = "3.5.10", default-features = false }
 ```
 
-## Release procedure
+## Documentation
 
-1. Run the **Build** workflow for the upstream version (`workflow_dispatch`, input
-   `versions`). It generates on Linux, macOS and Windows,
-   assembles, and tests the archive. Download the artifacts
-   `overlay-<version>` and `asset-<version>` of a green run.
-2. In a clone that has the upstream tag, `python -I mcpp/tools/mcppossl.py branch
-   --version <v> --repo <clone> --overlay <overlay dir> --worktree <dir>` commits the
-   overlay on the upstream tag as `mcpp/<v>` (it refuses anything I1 does not allow). For a
-   later release of a line it commits on the branch, first removing what the previous release
-   added.
-3. `python -I mcpp/tools/mcppossl.py pack --tree <worktree> --out <archive>` and compare
-   the printed uncompressed-tar sha256 with the artifact's `tar.sha256`: equal means the
-   branch is exactly what the workflow tested.
-4. Push the branch, tag `v<v>-mcpp<N>`, create the release with the archive and its
-   `.sha256`, mirror it to GitCode, and register it in the index.
+| Document | What it covers |
+|---|---|
+| [The package](docs/package.md) | Contents, configurations, optimization, default paths, limits |
+| [Development](docs/development.md) | Repository layout, tooling rules, tests |
+| [Releasing](docs/releasing.md) | How a release branch, tag and archive are made |
 
-## License
+## Branches
 
-OpenSSL 3.x and later is Apache-2.0 (`LICENSE`). The tooling here is Apache-2.0 as well.
+- `main`: the tooling, the CI workflow and these documents. No OpenSSL source.
+- `mcpp/<version>`: the upstream tag plus what the package adds.
+  `git diff openssl-3.5.10 mcpp/3.5.10` shows all of it.
